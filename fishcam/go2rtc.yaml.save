@@ -1,0 +1,2 @@
+fishcam: exec:ffmpeg -f v4l2 -input_format mjpeg -framerate 30 -video_size 1920x1080 -i /dev/v4l/by-id/usb-Arducam_Technology_Co.__Ltd._Arducam-1080P-HDR_SN0001-video-index0 -c copy -rtsp_transport tcp -f rtsp {output}streams:
+  fishcam: v4l2:device?video=/dev/video0&input_format=mjpeg&video_size=1920x1080&framerate=30

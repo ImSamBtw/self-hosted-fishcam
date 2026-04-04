@@ -1,0 +1,2 @@
+streams:
+  fishcam: rtsp://192.168.16.1:8554/fishcam

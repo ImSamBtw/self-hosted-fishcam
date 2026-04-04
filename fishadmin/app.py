@@ -109,3 +109,96 @@ def viewer_count():
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=8001)
+
+
+# FISH MUSIC ADMIN PATCH START
+import re as _fishmusic_re
+import urllib.request as _fishmusic_urlreq
+from flask import request as _fishmusic_request
+
+@app.route("/music-clear", methods=["POST"])
+def fish_music_clear():
+    req = _fishmusic_urlreq.Request(
+        "http://127.0.0.1:8003/clear",
+        data=b"{}",
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with _fishmusic_urlreq.urlopen(req, timeout=5) as resp:
+            body = resp.read().decode("utf-8", "replace")
+        return body, 200, {"Content-Type": "application/json"}
+    except Exception:
+        return '{"ok": false, "error": "clear failed"}', 500, {"Content-Type": "application/json"}
+
+@app.after_request
+def fish_music_admin_button(response):
+    try:
+        if _fishmusic_request.method != "GET":
+            return response
+
+        content_type = (response.headers.get("Content-Type") or "").lower()
+        if "text/html" not in content_type:
+            return response
+
+        body = response.get_data(as_text=True)
+        if "FISH MUSIC ADMIN BUTTON START" in body:
+            return response
+
+        button_html = """
+<!-- FISH MUSIC ADMIN BUTTON START -->
+<div id="fish-music-admin-tools" style="position:fixed;right:20px;bottom:20px;z-index:99999;display:flex;flex-direction:column;gap:8px;align-items:flex-end;">
+  <button id="fish-music-clear-btn" type="button"
+          style="padding:10px 14px;border:0;border-radius:10px;cursor:pointer;font-weight:600;">
+    Clear Music Queue
+  </button>
+  <div id="fish-music-clear-status" style="font-size:13px;background:rgba(0,0,0,0.65);padding:6px 8px;border-radius:8px;"></div>
+</div>
+<script>
+(function () {
+  var btn = document.getElementById("fish-music-clear-btn");
+  var status = document.getElementById("fish-music-clear-status");
+  if (!btn || !status) return;
+
+  status.textContent = "";
+
+  btn.addEventListener("click", async function () {
+    if (!confirm("Clear the public music queue?")) return;
+
+    btn.disabled = true;
+    status.textContent = "Clearing...";
+
+    try {
+      const res = await fetch("/admin/music-clear", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      });
+      const data = await res.json();
+      if (data.ok) {
+        status.textContent = "Queue cleared.";
+      } else {
+        status.textContent = "Clear failed.";
+      }
+    } catch (e) {
+      status.textContent = "Clear failed.";
+    } finally {
+      btn.disabled = false;
+    }
+  });
+})();
+</script>
+<!-- FISH MUSIC ADMIN BUTTON END -->
+"""
+
+        if "</body>" in body.lower():
+            body = _fishmusic_re.sub(r"</body\s*>", button_html + "\n</body>", body, count=1, flags=_fishmusic_re.I)
+        else:
+            body += "\n" + button_html + "\n"
+
+        response.set_data(body)
+        response.headers.pop("Content-Length", None)
+        return response
+    except Exception:
+        return response
+# FISH MUSIC ADMIN PATCH END

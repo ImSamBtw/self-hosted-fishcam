@@ -1,134 +1,85 @@
 # Self-Hosted Fish Cam
 
-A self-hosted livestream website for viewing my aquarium remotely through a public web page, with a protected admin panel and a lightweight live guest chat. This project runs inside my Ubuntu VM and is exposed through Cloudflare Tunnel instead of router port forwarding.
+Public fish livestream and companion site running in a home lab.
 
-## Project Overview
+## Current Production Build
 
-This project started as a way to watch my fish tank remotely, but it became a practical self-hosting and deployment project. The final setup includes:
+This project is no longer using direct webcam capture inside the Ubuntu VM.
 
-- a public fish livestream page
-- an MJPEG stream served through go2rtc
-- nginx as the main reverse proxy
-- a Flask-based admin page protected behind Cloudflare Access
-- a lightweight live chat system for viewers
-- a Cloudflare Tunnel so the site can be accessed publicly without opening ports on my home router
+Current live path:
 
-Public site:
+1. Windows host captures the Arducam webcam
+2. Windows FFmpeg publishes the camera to MediaMTX over RTSP
+3. Ubuntu VM reads that RTSP stream
+4. Ubuntu VM generates HLS locally
+5. nginx serves the public website and HLS files
+6. Cloudflare Tunnel exposes the site publicly
 
-`fish.samuelhenry.me`
+Public domain:
+- `fish.samuelhenry.me`
 
-## Features
+## Main Features
 
-- Public livestream page
-- Fish camera stream proxied through nginx
-- Fullscreen support
-- Viewer count tracking
-- Admin page for stream control
-- Admin routes protected by Cloudflare login
-- Live public guest chat
-- Automatic temporary usernames like `guest1`, `guest2`, etc.
-- Guest number reuse after disconnect
-- Timestamped chat messages
-- No account system required
-- No database required for chat
-- Survives reboot through systemd and existing VM startup setup
-
-## Why I Built It
-
-I wanted a real self-hosted project that I would actually use, not just a class lab. I already had a home environment with an Ubuntu VM, Cloudflare Tunnel, and mounted storage, so building a fish cam site on top of that made sense. It also gave me a chance to practice Linux service management, reverse proxy configuration, public/private route separation, and lightweight web app deployment.
+- Public fish livestream site
+- HLS video delivery for better public viewer support
+- Public live chat
+- Protected admin page behind Cloudflare Access
+- Shared public YouTube music queue
+- Admin clear-queue control
+- Public viewer counter
+- Auto-start after reboot
 
 ## Environment
 
-### Host Machine
-- Windows host
-- VMware virtual machine setup
+### Windows Host
+- VMware Workstation Pro
+- Physical USB Arducam webcam
+- FFmpeg
+- MediaMTX
 
-### Virtual Machine
+### Ubuntu VM
 - Ubuntu 18.04
-- autostarts with host
+- nginx
+- Python services managed by systemd
+- Cloudflare Tunnel
 
-### Existing Network / Hosting Setup
-- Cloudflare Tunnel already configured and working
-- public domain/subdomain routed through Cloudflare
-- no router port forwarding used
+## Important Design Decision
 
-## Architecture
+The webcam must stay on the Windows host.
 
-### Main Components
+Earlier versions attempted webcam passthrough into the VM. That path caused instability and was abandoned. The stable design is host-side capture with VM-side stream consumption.
 
-#### 1. nginx
-nginx is the main entry point for the site. It listens on port `8000` and handles routing for:
-- `/` → public fish page
-- `/api/` → proxied go2rtc stream endpoints
-- `/admin` → Flask admin app
-- `/chatws/` → websocket chat service
+## Repository Layout
 
-#### 2. go2rtc
-go2rtc runs in Docker and serves the camera stream. The fish stream is accessed through nginx using:
+- `fishcam/` - public site files and HLS generator script
+- `fishadmin/` - admin Flask app
+- `fishmusic/` - shared music queue service
+- `fishviewers/` - viewer count service
+- `fishchat/` - chat service code copied from the live system
+- `systemd/` - deployed systemd unit files
+- `nginx/` - active nginx site config
+- `docs/` - deployment and operations notes
 
-`/api/stream.mjpeg?src=fishcam`
+## Services
 
-#### 3. Flask Admin App
-A local Flask app runs on port `8001` and provides:
-- `/admin`
-- `/admin/status`
-- `/admin/start`
-- `/admin/stop`
-- viewer count related endpoints
+Main Ubuntu services:
+- `nginx`
+- `fishadmin`
+- `fishchat`
+- `fishcam-hls`
+- `fishviewers`
+- `fishmusic`
 
-This route is protected behind Cloudflare Access so the public stream stays open while admin functions stay private.
+## Public Music Queue
 
-#### 4. Chat WebSocket Service
-The chat system uses a small standalone Python websocket server bound to localhost. It:
-- assigns guest names automatically
-- reuses guest numbers after disconnect
-- broadcasts messages live to all connected users
-- adds timestamps
-- keeps a small in-memory recent message list only
+Users can submit YouTube links through the public page. Songs are added to a shared queue for all viewers. The queue is stored server-side, not in the browser. The admin page can clear the queue.
 
-#### 5. Cloudflare Tunnel
-Cloudflare Tunnel routes the public hostname to local nginx. This keeps the service reachable from the internet without exposing home network ports directly.
+## Viewer Count
 
-## Security Considerations
+Viewer count is based on active public page sessions with server-side tracking, not on the old webcam service.
 
-- Used Cloudflare Tunnel instead of router port forwarding
-- Kept backend services bound locally where possible
-- Put admin functionality behind Cloudflare Access
-- Separated public and admin routes in nginx
-- Avoided exposing local service ports directly
+## Notes
 
-## Challenges I Ran Into
-
-- Keeping the site simple without rebuilding everything
-- Working around older Ubuntu and Python versions
-- Adding live chat without breaking the existing site
-- Mobile fullscreen behavior being different from desktop
-
-## What I Learned
-
-This project helped me improve with:
-- reverse proxy design
-- systemd service setup
-- Linux deployment workflow
-- websocket integration
-- Cloudflare Tunnel usage
-- separating public and protected routes
-
-## Future Improvements
-
-- basic chat moderation tools
-- slow mode or anti-spam limits
-- better mobile UI
-- snapshot capture
-- stream health monitoring
-- multiple camera views
-
-## Repository Notes
-
-This repo documents the architecture, files, configuration approach, and implementation details of the project. Sensitive values, credentials, and private config details should be removed or sanitized before publishing.
-
-## Author
-
-Sam Henry  
-Computer Information Systems / Cybersecurity student  
-Home lab and self-hosting project
+- HLS output files are generated at runtime and are not stored in Git
+- Backup files, cache folders, and generated media segments are excluded from repo sync
+- Some older queue entries may need title backfill if they were added before metadata fixes

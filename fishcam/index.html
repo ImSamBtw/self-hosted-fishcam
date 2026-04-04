@@ -717,5 +717,252 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 </script>
 <!-- FISH VIEWER COUNT PATCH END -->
+<!-- FISH MUSIC PATCH START -->
+<section id="fish-music-section" style="max-width:1000px;margin:24px auto;padding:18px;border-radius:16px;background:rgba(0,0,0,0.28);border:1px solid rgba(255,255,255,0.12);">
+  <h2 style="margin:0 0 12px 0;">Community Music Queue</h2>
+
+  <form id="music-queue-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+    <input id="music-url-input" type="text" placeholder="Paste a YouTube link" required
+           style="flex:1 1 320px;min-width:280px;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:inherit;">
+    <button id="music-submit-btn" type="submit"
+            style="padding:10px 14px;border:0;border-radius:10px;cursor:pointer;">Add to Queue</button>
+  </form>
+
+  <div id="music-queue-status" style="min-height:20px;margin-bottom:12px;font-size:14px;"></div>
+
+  <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start;">
+    <div style="flex:1 1 460px;min-width:320px;">
+      <div id="yt-music-player" style="width:100%;aspect-ratio:16 / 9;background:#111;border-radius:12px;overflow:hidden;"></div>
+      <button id="music-manual-play-btn" type="button"
+              style="display:none;margin-top:10px;padding:10px 14px;border:0;border-radius:10px;cursor:pointer;">
+        Play Music
+      </button>
+    </div>
+
+    <div style="flex:1 1 260px;min-width:260px;">
+      <div id="music-now-playing" style="margin-bottom:10px;font-weight:600;">Now playing: Nothing queued</div>
+      <ol id="music-queue-list" style="margin:0;padding-left:20px;"></ol>
+    </div>
+  </div>
+</section>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+window.fishMusicPlayer = null;
+window.fishMusicApiReady = false;
+window.fishMusicCurrentId = null;
+window.fishMusicState = null;
+
+function fishMusicLabel(item) {
+  if (!item) return "Unknown";
+  const title = (item.title || item.video_id || "Unknown").trim();
+  const author = (item.author_name || "").trim();
+  return author ? (title + " — " + author) : title;
+}
+
+function fishMusicSetStatus(message, bad) {
+  const el = document.getElementById("music-queue-status");
+  if (!el) return;
+  el.textContent = message || "";
+  el.style.color = bad ? "#ff9b9b" : "";
+}
+
+function fishMusicShowManualPlay(show) {
+  const btn = document.getElementById("music-manual-play-btn");
+  if (!btn) return;
+  btn.style.display = show ? "inline-block" : "none";
+}
+
+async function fishMusicPost(url, payload) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload || {}),
+    cache: "no-store"
+  });
+  return res.json();
+}
+
+function fishMusicRender(data) {
+  window.fishMusicState = data;
+
+  const nowPlayingEl = document.getElementById("music-now-playing");
+  const queueList = document.getElementById("music-queue-list");
+
+  if (!nowPlayingEl || !queueList) return;
+
+  if (data.current) {
+    nowPlayingEl.textContent = "Now playing: " + fishMusicLabel(data.current);
+  } else {
+    nowPlayingEl.textContent = "Now playing: Nothing queued";
+  }
+
+  queueList.innerHTML = "";
+
+  if (data.queue && data.queue.length) {
+    data.queue.forEach((item) => {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = item.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = fishMusicLabel(item);
+      li.appendChild(a);
+      queueList.appendChild(li);
+    });
+  } else {
+    const li = document.createElement("li");
+    li.textContent = "Queue is empty";
+    queueList.appendChild(li);
+  }
+
+  fishMusicSyncPlayer();
+}
+
+function fishMusicStartSeconds(entry, nowTs) {
+  if (!entry || !entry.started_at) return 0;
+  return Math.max(0, Math.floor(nowTs - entry.started_at));
+}
+
+function fishMusicSyncPlayer() {
+  const data = window.fishMusicState;
+  if (!window.fishMusicApiReady) return;
+
+  if (!data || !data.current) {
+    window.fishMusicCurrentId = null;
+    fishMusicShowManualPlay(false);
+    if (window.fishMusicPlayer) {
+      try { window.fishMusicPlayer.stopVideo(); } catch (e) {}
+    }
+    return;
+  }
+
+  const entry = data.current;
+  const startSeconds = fishMusicStartSeconds(entry, data.now || (Date.now() / 1000));
+
+  if (!window.fishMusicPlayer) {
+    window.fishMusicPlayer = new YT.Player("yt-music-player", {
+      videoId: entry.video_id,
+      playerVars: {
+        autoplay: 1,
+        controls: 1,
+        rel: 0,
+        playsinline: 1,
+        origin: window.location.origin
+      },
+      events: {
+        onReady: function () {
+          try {
+            window.fishMusicPlayer.loadVideoById({
+              videoId: entry.video_id,
+              startSeconds: startSeconds
+            });
+            window.fishMusicCurrentId = entry.id;
+          } catch (e) {}
+        },
+        onStateChange: async function (event) {
+          if (!window.fishMusicState || !window.fishMusicState.current) return;
+          if (event.data === YT.PlayerState.PLAYING) {
+            fishMusicShowManualPlay(false);
+          }
+          if (event.data === YT.PlayerState.ENDED) {
+            try {
+              await fishMusicPost("/musicapi/advance", {
+                current_id: window.fishMusicState.current.id
+              });
+              await fishMusicRefresh();
+            } catch (e) {}
+          }
+        },
+        onAutoplayBlocked: function () {
+          fishMusicShowManualPlay(true);
+          fishMusicSetStatus("Autoplay was blocked. Click Play Music.", true);
+        }
+      }
+    });
+    return;
+  }
+
+  if (window.fishMusicCurrentId !== entry.id) {
+    try {
+      window.fishMusicPlayer.loadVideoById({
+        videoId: entry.video_id,
+        startSeconds: startSeconds
+      });
+      window.fishMusicCurrentId = entry.id;
+      fishMusicShowManualPlay(false);
+    } catch (e) {}
+  }
+}
+
+window.onYouTubeIframeAPIReady = function () {
+  window.fishMusicApiReady = true;
+  fishMusicSyncPlayer();
+};
+
+async function fishMusicRefresh() {
+  try {
+    const res = await fetch("/musicapi/state", { cache: "no-store" });
+    const data = await res.json();
+    fishMusicRender(data);
+  } catch (e) {
+    fishMusicSetStatus("Music queue unavailable right now.", true);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const form = document.getElementById("music-queue-form");
+  const input = document.getElementById("music-url-input");
+  const submitBtn = document.getElementById("music-submit-btn");
+  const manualBtn = document.getElementById("music-manual-play-btn");
+
+  if (manualBtn) {
+    manualBtn.addEventListener("click", function () {
+      if (window.fishMusicPlayer) {
+        try {
+          window.fishMusicPlayer.playVideo();
+          fishMusicShowManualPlay(false);
+          fishMusicSetStatus("");
+        } catch (e) {}
+      }
+    });
+  }
+
+  if (form && input && submitBtn) {
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+
+      const url = input.value.trim();
+      if (!url) return;
+
+      submitBtn.disabled = true;
+      fishMusicSetStatus("Adding...");
+
+      try {
+        const data = await fishMusicPost("/musicapi/add", { url });
+        if (!data.ok) {
+          fishMusicSetStatus(data.error || "Could not add that link.", true);
+        } else {
+          input.value = "";
+          fishMusicSetStatus("Added to queue.");
+          fishMusicRender(data);
+        }
+      } catch (e) {
+        fishMusicSetStatus("Could not add that link.", true);
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  }
+
+  fishMusicRefresh();
+  setInterval(fishMusicRefresh, 3000);
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) fishMusicRefresh();
+  });
+});
+</script>
+<!-- FISH MUSIC PATCH END -->
 </body>
 </html>

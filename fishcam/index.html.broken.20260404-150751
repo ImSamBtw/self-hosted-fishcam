@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sam's Fish Cam</title>
+  <style>
+    body {
+      margin: 0;
+      background: #111;
+      color: #eee;
+      font-family: Arial, sans-serif;
+      text-align: center;
+    }
+    .wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    .player-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 1100px;
+      margin: 0 auto;
+      background: black;
+    }
+    #fishcam {
+      width: 100%;
+      height: auto;
+      display: block;
+      border: 1px solid #333;
+      border-radius: 10px;
+      background: black;
+    }
+    .controls {
+      margin-top: 12px;
+    }
+    button {
+      padding: 10px 16px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .player-wrap:fullscreen {
+      width: 100vw;
+      height: 100vh;
+      max-width: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .player-wrap:fullscreen #fishcam {
+      width: 100vw;
+      height: 100vh;
+      object-fit: contain;
+      border: none;
+      border-radius: 0;
+    }
+#fish-chat-container {
+    width: 100%;
+    max-width: 900px;
+    margin: 20px auto 0 auto;
+    border: 1px solid #333;
+    border-radius: 8px;
+    background: #111;
+    color: #eee;
+    padding: 12px;
+    box-sizing: border-box;
+  }
+
+  #fish-chat-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    font-size: 14px;
+    font-weight: bold;
+  }
+
+  #chat-identity {
+    color: #9fd3ff;
+    font-weight: normal;
+  }
+
+  #fish-chat-messages {
+    height: 260px;
+    overflow-y: auto;
+    border: 1px solid #333;
+    background: #0b0b0b;
+    padding: 10px;
+    box-sizing: border-box;
+    margin-bottom: 10px;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
+  .chat-line {
+    margin-bottom: 8px;
+    word-wrap: break-word;
+  }
+
+  .chat-time {
+    color: #888;
+    margin-right: 6px;
+  }
+
+  .chat-name {
+    color: #7fd87f;
+    font-weight: bold;
+    margin-right: 6px;
+  }
+
+  .chat-system {
+    color: #f0c674;
+  }
+
+  #fish-chat-form {
+    display: flex;
+    gap: 8px;
+  }
+
+  #fish-chat-input {
+    flex: 1;
+    min-width: 0;
+    padding: 10px;
+    border: 1px solid #333;
+    border-radius: 4px;
+    background: #1a1a1a;
+    color: #eee;
+  }
+
+  #fish-chat-send {
+    padding: 10px 16px;
+    border: 1px solid #333;
+    border-radius: 4px;
+    background: #222;
+    color: #eee;
+    cursor: pointer;
+  }
+
+  #fish-chat-send:hover {
+    background: #2b2b2b;
+  }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Sam's Fish Cam</h1>
+    <p id="viewerCount">Viewers: ...</p>
+    <div class="player-wrap" id="playerWrap">
+      <div id="fishcam-wrapper">
+  <video id="fishcam" autoplay muted playsinline></video>
+  <button id="live-btn" type="button">LIVE</button>
+</div>
+    </div>
+    <div class="controls">
+      <button onclick="toggleFullscreen()">Fullscreen</button>
+    </div>
+  </div>
+<div id="fish-chat-container">
+  <div id="fish-chat-header">
+    <span>Live Chat</span>
+    <span id="chat-identity">Connecting...</span>
+  </div>
+
+  <div id="fish-chat-messages"></div>
+
+  <form id="fish-chat-form">
+    <input
+      type="text"
+      id="fish-chat-input"
+      maxlength="300"
+      placeholder="Type a message..."
+      autocomplete="off"
+    />
+    <button type="submit" id="fish-chat-send">Send</button>
+  </form>
+</div>
+  <script>
+    const SID_KEY = 'fishcam_sid_tab';
+
+    function getSessionId() {
+      let sid = sessionStorage.getItem(SID_KEY);
+      if (!sid) {
+        sid = 'sid-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        sessionStorage.setItem(SID_KEY, sid);
+      }
+      return sid;
+    }
+
+    async function toggleFullscreen() {
+      const el = document.getElementById('playerWrap');
+      if (!document.fullscreenElement) {
+        await el.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    }
+
+    async function pingViewer() {
+      try {
+        const r = await fetch('/viewer-ping?v=' + Date.now(), {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'},
+          cache: 'no-store',
+          body: JSON.stringify({ sid: getSessionId() })
+        });
+        const data = await r.json();
+        document.getElementById('viewerCount').textContent = 'Viewers: ' + data.count;
+      } catch (e) {
+        document.getElementById('viewerCount').textContent = 'Viewers: ?';
+      }
+    }
+
+    pingViewer();
+    setInterval(pingViewer, 10000);
+  </script>
+<script>
+(function () {
+  var chatBox = document.getElementById('fish-chat-messages');
+  var chatForm = document.getElementById('fish-chat-form');
+  var chatInput = document.getElementById('fish-chat-input');
+  var chatIdentity = document.getElementById('chat-identity');
+  var ws = null;
+  var myName = null;
+
+  function escapeHtml(text) {
+    var div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  }
+
+  function addLine(html) {
+    var shouldStickToBottom =
+      chatBox.scrollTop + chatBox.clientHeight >= chatBox.scrollHeight - 20;
+
+    var line = document.createElement('div');
+    line.className = 'chat-line';
+    line.innerHTML = html;
+    chatBox.appendChild(line);
+
+    if (shouldStickToBottom) {
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+  }
+
+  function addMessageLine(timestamp, name, text) {
+    addLine(
+      '<span class="chat-time">[' + escapeHtml(timestamp) + ']</span>' +
+      '<span class="chat-name">' + escapeHtml(name) + ':</span>' +
+      '<span class="chat-text">' + escapeHtml(text) + '</span>'
+    );
+  }
+
+  function addSystemLine(timestamp, text) {
+    addLine(
+      '<span class="chat-time">[' + escapeHtml(timestamp) + ']</span>' +
+      '<span class="chat-system">' + escapeHtml(text) + '</span>'
+    );
+  }
+
+  function connectChat() {
+    var proto = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+    ws = new WebSocket(proto + window.location.host + '/chatws/');
+
+    ws.onopen = function () {
+      addSystemLine('system', 'Connected');
+    };
+
+    ws.onmessage = function (event) {
+      var data;
+      try {
+        data = JSON.parse(event.data);
+      } catch (e) {
+        return;
+      }
+
+      if (data.type === 'welcome') {
+        myName = data.name;
+        chatIdentity.textContent = 'You are ' + myName;
+
+        if (data.recent_messages && data.recent_messages.length) {
+          for (var i = 0; i < data.recent_messages.length; i++) {
+            var msg = data.recent_messages[i];
+            if (msg.type === 'message') {
+              addMessageLine(msg.timestamp, msg.name, msg.text);
+            }
+          }
+          chatBox.scrollTop = chatBox.scrollHeight;
+        }
+        return;
+      }
+
+      if (data.type === 'message') {
+        addMessageLine(data.timestamp, data.name, data.text);
+        return;
+      }
+
+      if (data.type === 'system') {
+        addSystemLine(data.timestamp, data.text);
+        return;
+      }
+    };
+
+    ws.onclose = function () {
+      chatIdentity.textContent = 'Disconnected';
+      addSystemLine('system', 'Disconnected. Reconnecting in 3 seconds...');
+      setTimeout(connectChat, 3000);
+    };
+
+    ws.onerror = function () {
+      addSystemLine('system', 'Chat connection error');
+    };
+  }
+
+  chatForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+
+    var text = chatInput.value.trim();
+    if (!text) {
+      return;
+    }
+
+    if (!ws || ws.readyState !== 1) {
+      addSystemLine('system', 'Chat is not connected yet');
+      return;
+    }
+
+    ws.send(JSON.stringify({
+      type: 'message',
+      text: text
+    }));
+
+    chatInput.value = '';
+  });
+
+  connectChat();
+})();
+</script>
+
+<!-- MOBILE_FULLSCREEN_PATCH_V1 -->
+<style>
+.no-scroll {
+  overflow: hidden !important;
+}
+
+.pseudo-fullscreen-stream {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: contain !important;
+  background: #000 !important;
+  z-index: 99999 !important;
+  margin: 0 !important;
+  display: block !important;
+}
+</style>
+
+<script>
+(function () {
+  function isMobile() {
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  }
+
+  function findStreamElement() {
+    var candidates = document.querySelectorAll('img, video');
+    for (var i = 0; i < candidates.length; i++) {
+      var el = candidates[i];
+      var src = el.getAttribute('src') || '';
+      if (src.indexOf('/api/stream.mjpeg') !== -1 || src.indexOf('fishcam') !== -1) {
+        return el;
+      }
+    }
+    return document.querySelector('img, video');
+  }
+
+  function enterPseudoFullscreen(el) {
+    if (!el) return;
+    el.classList.add('pseudo-fullscreen-stream');
+    document.body.classList.add('no-scroll');
+  }
+
+  function exitPseudoFullscreen() {
+    var el = document.querySelector('.pseudo-fullscreen-stream');
+    if (el) {
+      el.classList.remove('pseudo-fullscreen-stream');
+    }
+    document.body.classList.remove('no-scroll');
+  }
+
+  function toggleFullscreen() {
+    var el = findStreamElement();
+    if (!el) return;
+
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+      return;
+    }
+
+    if (el.classList.contains('pseudo-fullscreen-stream')) {
+      exitPseudoFullscreen();
+      return;
+    }
+
+    if (!isMobile() && el.requestFullscreen) {
+      el.requestFullscreen().catch(function () {
+        enterPseudoFullscreen(el);
+      });
+    } else {
+      enterPseudoFullscreen(el);
+    }
+  }
+
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('button, a');
+    if (!btn) return;
+
+    var text = (btn.textContent || '').toLowerCase();
+    var id = (btn.id || '').toLowerCase();
+
+    if (text.indexOf('fullscreen') !== -1 || id.indexOf('fullscreen') !== -1) {
+      e.preventDefault();
+      toggleFullscreen();
+    }
+  }, true);
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      exitPseudoFullscreen();
+    }
+  });
+
+  document.addEventListener('fullscreenchange', function () {
+    if (!document.fullscreenElement) {
+      exitPseudoFullscreen();
+    }
+  });
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<style>
+  #fishcam-wrapper {
+    position: relative;
+    display: inline-block;
+    width: 100%;
+  }
+
+  #fishcam {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: #000;
+  }
+
+  #live-btn {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 10;
+    padding: 8px 12px;
+    border: 1px solid #333;
+    border-radius: 6px;
+    background: rgba(180, 0, 0, 0.9);
+    color: #fff;
+    cursor: pointer;
+    font-weight: bold;
+  }
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script>
+(function () {
+  var video = document.getElementById('fishcam');
+  var liveBtn = document.getElementById('live-btn');
+  var src = '/hls/index.m3u8';
+  var hls = null;
+
+  function forcePlay() {
+    var p = video.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(function () {});
+    }
+  }
+
+  function goLive() {
+    if (hls) {
+      try { hls.startLoad(-1); } catch (e) {}
+    }
+    try {
+      if (video.seekable && video.seekable.length > 0) {
+        video.currentTime = video.seekable.end(video.seekable.length - 1);
+      } else if (!isNaN(video.duration)) {
+        video.currentTime = video.duration;
+      }
+    } catch (e) {}
+    forcePlay();
+  }
+
+  if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = src;
+    video.addEventListener('loadedmetadata', function () {
+      forcePlay();
+      setTimeout(goLive, 500);
+    });
+  } else if (window.Hls && Hls.isSupported()) {
+    hls = new Hls({
+      lowLatencyMode: true,
+      liveSyncDurationCount: 1,
+      liveMaxLatencyDurationCount: 2,
+      backBufferLength: 0,
+      maxBufferLength: 2
+    });
+
+    hls.loadSource(src);
+    hls.attachMedia(video);
+
+    hls.on(Hls.Events.MANIFEST_PARSED, function () {
+      forcePlay();
+      setTimeout(goLive, 500);
+    });
+
+    hls.on(Hls.Events.LEVEL_LOADED, function (event, data) {
+      if (data && data.details && data.details.live) {
+        setTimeout(goLive, 200);
+      }
+    });
+  }
+
+  if (liveBtn) {
+    liveBtn.addEventListener('click', goLive);
+  }
+})();
+</script>
+
+<!-- FISH VIEWER COUNT PATCH START -->
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const sessionKey = "fishcam_viewer_session_id";
+  let viewerId = sessionStorage.getItem(sessionKey);
+
+  if (!viewerId) {
+    if (window.crypto && crypto.randomUUID) {
+      viewerId = crypto.randomUUID();
+    } else {
+      viewerId = Date.now() + "-" + Math.random().toString(16).slice(2);
+    }
+    sessionStorage.setItem(sessionKey, viewerId);
+  }
+
+  function findCountTarget() {
+    const selectors = [
+      "#viewer-count",
+      "#viewerCount",
+      "#viewers",
+      "#viewer_count",
+      ".viewer-count",
+      ".viewerCount",
+      ".viewers",
+      "[data-viewer-count]"
+    ];
+
+    for (const sel of selectors) {
+      const el = document.querySelector(sel);
+      if (el) return el;
+    }
+
+    const candidates = document.querySelectorAll("span, div, p, small, strong");
+    for (const el of candidates) {
+      const text = (el.textContent || "").trim();
+      if (/^viewers?/i.test(text)) {
+        return el;
+      }
+    }
+
+    return null;
+  }
+
+  let countEl = findCountTarget();
+
+  if (!countEl) {
+    countEl = document.createElement("div");
+    countEl.id = "viewer-count";
+    countEl.style.position = "fixed";
+    countEl.style.right = "16px";
+    countEl.style.bottom = "16px";
+    countEl.style.zIndex = "9999";
+    countEl.style.padding = "8px 12px";
+    countEl.style.borderRadius = "10px";
+    countEl.style.background = "rgba(0,0,0,0.65)";
+    countEl.style.color = "#fff";
+    countEl.style.fontFamily = "inherit";
+    countEl.style.fontSize = "14px";
+    countEl.textContent = "Viewers: 0";
+    document.body.appendChild(countEl);
+  }
+
+  function setCount(n) {
+    const value = Number.isFinite(n) ? n : 0;
+
+    if (countEl.tagName === "INPUT") {
+      countEl.value = "Viewers: " + value;
+      return;
+    }
+
+    if (countEl.id === "viewer-count" && countEl.childElementCount === 0) {
+      countEl.textContent = "Viewers: " + value;
+      return;
+    }
+
+    if (
+      countEl.matches("#viewer-count, #viewerCount, #viewers, #viewer_count") &&
+      countEl.childElementCount === 0
+    ) {
+      countEl.textContent = "Viewers: " + value;
+      return;
+    }
+
+    const nestedNumber =
+      countEl.querySelector("#viewer-count") ||
+      countEl.querySelector(".viewer-count-number") ||
+      countEl.querySelector("[data-viewer-count-number]");
+
+    if (nestedNumber) {
+      nestedNumber.textContent = "Viewers: " + value;
+      return;
+    }
+
+    const text = (countEl.textContent || "").trim();
+    if (/^viewers?/i.test(text)) {
+      countEl.textContent = "Viewers: " + value;
+      return;
+    }
+
+    countEl.textContent = "Viewers: " + value;
+  }
+
+  async function pingViewer() {
+    try {
+      await fetch("/viewerapi/ping", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: viewerId }),
+        cache: "no-store",
+        keepalive: true
+      });
+    } catch (e) {}
+  }
+
+  async function refreshViewerCount() {
+    try {
+      const res = await fetch("/viewerapi/count", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setCount(data.count);
+    } catch (e) {}
+  }
+
+  function leaveViewer() {
+    const payload = new Blob(
+      [JSON.stringify({ id: viewerId })],
+      { type: "application/json" }
+    );
+
+    if (navigator.sendBeacon) {
+      navigator.sendBeacon("/viewerapi/leave", payload);
+    } else {
+      fetch("/viewerapi/leave", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: viewerId }),
+        keepalive: true
+      }).catch(() => {});
+    }
+  }
+
+  pingViewer();
+  refreshViewerCount();
+
+  setInterval(pingViewer, 10000);
+  setInterval(refreshViewerCount, 5000);
+
+  window.addEventListener("beforeunload", leaveViewer);
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      pingViewer();
+      refreshViewerCount();
+    }
+  });
+});
+</script>
+<!-- FISH VIEWER COUNT PATCH END -->
+</body>
+</html>

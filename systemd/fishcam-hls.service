@@ -1,14 +1,18 @@
 [Unit]
-Description=Fish camera HLS generator from Windows RTSP
-After=network.target
+Description=Fishcam HLS generator
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
 User=shenry13
 WorkingDirectory=/home/shenry13/fishcam
 ExecStart=/home/shenry13/fishcam/hls-stream.sh
-Restart=always
-RestartSec=2
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=20
+TimeoutStopSec=10
+KillSignal=SIGINT
 
 [Install]
 WantedBy=multi-user.target
